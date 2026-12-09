@@ -68,6 +68,10 @@
     if (/Invalid login credentials/i.test(m)) return 'E-mail ou senha incorretos.';
     if (/duplicate key.*publish_date/i.test(m)) return 'Já existe um devocional para essa data.';
     if (/row-level security/i.test(m)) return 'Sem permissão para esta ação.';
+    if (/Email not confirmed/i.test(m)) return 'Confirme seu e-mail pelo link enviado antes de entrar.';
+    if (/User already registered/i.test(m)) return 'Este e-mail já tem conta. Use "Entrar" ou "Esqueci minha senha".';
+    if (/Password should be at least/i.test(m)) return 'A senha precisa ter pelo menos 8 caracteres.';
+    if (/rate limit|too many/i.test(m)) return 'Muitas tentativas. Aguarde alguns minutos e tente de novo.';
     return m;
   };
 

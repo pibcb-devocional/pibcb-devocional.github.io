@@ -74,3 +74,6 @@ body.admin { background: radial-gradient(ellipse at top, #2a1e0d 0%, #120c05 70%
 .device-line { display: flex; gap: 0.6rem; align-items: center; justify-content: space-between; flex-wrap: wrap; padding: 0.55rem 0 0.55rem 0.4rem; border-bottom: 1px dashed rgba(201,168,76,0.1); }
 .device-line:last-child { border-bottom: 0; }
 .move-row { display: flex; gap: 0.5rem; width: 100%; }
+.auth-links { display: flex; flex-direction: column; gap: 0.5rem; margin-top: 1.2rem; align-items: center; font-size: 0.85rem; }
+.invite-box { border-color: var(--gold); }
+.invite-box .toolbar .btn { width: auto; }

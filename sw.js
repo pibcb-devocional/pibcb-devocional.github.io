@@ -1,6 +1,6 @@
 // Service worker — permite abrir o app offline.
 // Ao publicar uma nova versão, aumente o número abaixo.
-const VERSION = 'devo-v2';
+const VERSION = 'devo-v3';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest',
   'app.css', 'config.js', 'common.js', 'db.js', 'app.js',

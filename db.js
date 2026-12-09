@@ -104,6 +104,17 @@
       },
       async signOut() { await c.auth.signOut(); },
       async isAdmin() { return must(await c.rpc('is_admin')) === true; },
+      // ── Contas de gerenciador ──
+      async signUp(email, password, redirectTo) {
+        const r = must(await c.auth.signUp({ email, password, options: { emailRedirectTo: redirectTo } }));
+        return { needsConfirm: !r.session };
+      },
+      // 'ok' | 'no_invite' | 'wrong:<restantes>'
+      async claimInvite(code) { return must(await c.rpc('claim_admin_invite', { p_code: code })); },
+      async listAdmins() { return must(await c.rpc('list_admins')); },
+      async addAdmin(email) { return must(await c.rpc('add_admin', { p_email: email })); },          // devolve o código
+      async resetAdminAccess(email) { return must(await c.rpc('reset_admin_access', { p_email: email })); }, // novo código
+      async removeAdmin(email) { must(await c.rpc('remove_admin', { p_email: email })); },
       async devices() {
         return must(await c.from('devices').select('*').order('requested_at', { ascending: false }));
       },
@@ -218,10 +229,54 @@
         return Object.values(s.daylog[m] || {}).sort((a, b) => (a.day < b.day ? 1 : -1));
       },
 
-      async adminUser() { return st().admin ? { email: 'gerenciador@demo' } : null; },
-      async signIn() { const s = st(); s.admin = true; save(s); },
-      async signOut() { const s = st(); s.admin = false; save(s); },
-      async isAdmin() { return st().admin; },
+      // Demo: o 1º e-mail que entra vira gerenciador; os demais precisam de convite + código
+      async adminUser() { const s = st(); return s.adminEmail ? { email: s.adminEmail } : null; },
+      async signIn(email) {
+        const s = st(); const e = (email || 'gerenciador@demo').toLowerCase();
+        s.admins = s.admins || [];
+        if (!s.admins.length) s.admins.push({ email: e, since: now(), pending: false });
+        s.adminEmail = e; save(s);
+      },
+      async signUp(email) { await this.signIn(email); return { needsConfirm: false }; },
+      async signOut() { const s = st(); s.adminEmail = null; save(s); },
+      async isAdmin() { const s = st(); return !!(s.admins || []).find((a) => a.email === s.adminEmail && !a.pending); },
+      async claimInvite(code) {
+        const s = st(); const a = (s.admins || []).find((x) => x.email === s.adminEmail);
+        if (a && !a.pending) return 'ok';
+        if (!a || (a.attempts || 0) >= 5) return 'no_invite';
+        if (String(code).toUpperCase().replace(/[^A-Z0-9]/g, '') !== a.code.replace('-', '')) {
+          a.attempts = (a.attempts || 0) + 1; save(s); return 'wrong:' + (5 - a.attempts);
+        }
+        a.pending = false; a.since = now(); delete a.code; save(s); return 'ok';
+      },
+      async listAdmins() {
+        const s = st();
+        return (s.admins || []).map(({ code, attempts, ...a }) => ({ ...a, is_me: a.email === s.adminEmail }))
+          .sort((x, y) => (x.pending - y.pending) || x.email.localeCompare(y.email));
+      },
+      async addAdmin(email) {
+        const s = st(); const e = email.trim().toLowerCase();
+        if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e)) throw new Error('E-mail inválido');
+        s.admins = s.admins || [];
+        if (s.admins.some((a) => a.email === e && !a.pending)) throw new Error('Este e-mail já é gerenciador');
+        const A = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; let c = '';
+        for (let i = 0; i < 6; i++) c += A[Math.floor(Math.random() * A.length)];
+        const code = c.slice(0, 3) + '-' + c.slice(3);
+        s.admins = s.admins.filter((a) => a.email !== e);
+        s.admins.push({ email: e, code, attempts: 0, since: now(), pending: true,
+                        expires_at: new Date(Date.now() + 7 * 864e5).toISOString() });
+        save(s); return code;
+      },
+      async resetAdminAccess(email) {
+        const s = st(); if (email === s.adminEmail) throw new Error('Para trocar a sua própria senha, peça a outro gerenciador');
+        s.admins = (s.admins || []).filter((a) => a.email !== email); save(s);
+        return this.addAdmin(email);
+      },
+      async removeAdmin(email) {
+        const s = st(); const e = email.toLowerCase();
+        if (e === s.adminEmail) throw new Error('Você não pode remover a si mesmo');
+        s.admins = (s.admins || []).filter((a) => a.email !== e); save(s);
+      },
       async devices() {
         await nap();
         return Object.values(st().devices).sort((a, b) => (a.requested_at < b.requested_at ? 1 : -1));

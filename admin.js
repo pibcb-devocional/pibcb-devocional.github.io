@@ -7,51 +7,104 @@
   const $view = document.getElementById('view');
   const esc = U.esc;
   const PERIOD_NAMES = { morning: '🌅 Manhã — Consagração', day: '🧠 Durante o Dia — Vigilância', night: '🌆 Noite — Exame Espiritual' };
-  const S = { user: null, tab: 'pending', devices: [], members: [], devotionals: [], routine: [], filter: '' };
+  const S = { user: null, tab: 'pending', devices: [], members: [], devotionals: [], routine: [], admins: [], filter: '' };
 
   if (window.IS_DEMO) document.getElementById('demoBanner').hidden = false;
 
-  // ─── Login ───────────────────────────────────────────────────
+  // ─── Login / contas ──────────────────────────────────────────
+  const PANEL_URL = location.origin + location.pathname;
+  let pollTimer = null;
+
   async function boot() {
     try {
       S.user = await db.adminUser();
-      if (S.user && !(await db.isAdmin())) {
-        await db.signOut(); S.user = null;
-        return renderLogin('Este usuário não está cadastrado como gerenciador.');
-      }
+      if (S.user && !(await db.isAdmin())) return renderNotAuthorized(S.user.email);
     } catch (e) { S.user = null; }
-    if (!S.user) return renderLogin();
+    if (!S.user) return renderLogin('login');
     await loadAll();
     render();
-    setInterval(async () => { if (S.tab === 'pending' || S.tab === 'people') { await loadDevices(); if (!document.querySelector('input:focus, select:focus') && !document.querySelector('.move-row:not([hidden])')) render(); } }, 30000);
+    clearInterval(pollTimer);
+    pollTimer = setInterval(async () => { if (S.tab === 'pending' || S.tab === 'people') { await loadDevices(); if (!document.querySelector('input:focus, select:focus') && !document.querySelector('.move-row:not([hidden])')) render(); } }, 30000);
   }
 
-  function renderLogin(msg) {
-    $view.innerHTML = `
-      <div style="max-width:420px;margin:8vh auto 0">
-        <header class="app-head"><div class="app-title">${esc(CFG.APP_NAME)}</div>
-          <div class="app-tagline">Painel do gerenciador</div></header>
-        <div class="card gate">
-          <form id="login">
-            <div class="field"><label>E-mail</label><input name="email" type="email" required autocomplete="username"></div>
-            <div class="field"><label>Senha</label><input name="password" type="password" required autocomplete="current-password"></div>
-            <button class="btn" type="submit">Entrar</button>
-            <p class="hint" id="loginMsg" style="color:var(--bad)">${esc(msg || '')}</p>
-          </form>
-        </div>
-      </div>`;
-    document.getElementById('login').addEventListener('submit', async (ev) => {
+  const shell = (inner) => `
+    <div style="max-width:420px;margin:8vh auto 0">
+      <header class="app-head"><div class="app-title">${esc(CFG.APP_NAME)}</div>
+        <div class="app-tagline">Painel do gerenciador</div></header>
+      <div class="card gate">${inner}</div>
+    </div>`;
+
+  function renderLogin(mode, msg, ok) {
+    if (mode === 'reset') {
+      $view.innerHTML = shell(`
+        <h2 style="font-size:1.5rem">Esqueci minha senha</h2>
+        <p>Peça a outro gerenciador para abrir a aba <b>Gerenciadores</b> e tocar em <b>Redefinir senha</b> ao lado do seu e-mail.</p>
+        <p style="margin-top:0.6rem">Ele vai receber um <b>novo código de convite</b>. Com ele, você toca em
+          <b>Criar conta de gerenciador</b> aqui, cria uma senha nova e digita o código.</p>
+        <div class="auth-links"><button class="link-btn" data-auth="login">Voltar para entrar</button></div>`);
+      document.querySelectorAll('[data-auth]').forEach((b) => b.addEventListener('click', () => renderLogin(b.dataset.auth)));
+      return;
+    }
+    const signup = mode === 'signup';
+    $view.innerHTML = shell(`
+      <h2 style="font-size:1.5rem">${signup ? 'Criar conta de gerenciador' : 'Entrar'}</h2>
+      ${signup ? '<p style="font-size:0.85rem">Use o e-mail que recebeu o convite. Depois de criar a conta, você vai digitar o <b>código de convite</b>.</p>' : ''}
+      <form id="authForm">
+        <div class="field"><label>E-mail</label><input name="email" type="email" required autocomplete="username"></div>
+        <div class="field"><label>Senha</label><input name="password" type="password" required ${signup ? 'minlength="8"' : ''}
+            autocomplete="${signup ? 'new-password' : 'current-password'}">${signup ? '<small>Mínimo de 8 caracteres.</small>' : ''}</div>
+        ${signup ? '<div class="field"><label>Confirmar senha</label><input name="password2" type="password" required minlength="8" autocomplete="new-password"></div>' : ''}
+        <button class="btn" type="submit">${signup ? 'Criar conta' : 'Entrar'}</button>
+        <p class="hint" id="authMsg" style="color:${ok ? 'var(--ok)' : 'var(--bad)'}">${esc(msg || '')}</p>
+      </form>
+      <div class="auth-links">
+        ${signup ? '<button class="link-btn" data-auth="login">Já tenho conta — entrar</button>'
+                 : '<button class="link-btn" data-auth="signup">Recebi um convite — criar conta</button>'}
+        <button class="link-btn" data-auth="reset">Esqueci minha senha</button>
+      </div>`);
+    document.querySelectorAll('[data-auth]').forEach((b) => b.addEventListener('click', () => renderLogin(b.dataset.auth)));
+    document.getElementById('authForm').addEventListener('submit', async (ev) => {
       ev.preventDefault();
-      const f = ev.target; const b = f.querySelector('button');
-      b.disabled = true; b.textContent = 'Entrando…';
+      const f = ev.target; const b = f.querySelector('button'); const email = f.email.value.trim();
+      const fail = (m) => { document.getElementById('authMsg').textContent = m; b.disabled = false; };
+      b.disabled = true;
       try {
-        await db.signIn(f.email.value.trim(), f.password.value);
-        if (!(await db.isAdmin())) { await db.signOut(); throw new Error('Este usuário não está cadastrado como gerenciador.'); }
-        boot();
-      } catch (e) {
-        document.getElementById('loginMsg').textContent = U.errMsg(e);
-        b.disabled = false; b.textContent = 'Entrar';
-      }
+        if (signup) {
+          if (f.password.value !== f.password2.value) return fail('As senhas não conferem.');
+          const r = await db.signUp(email, f.password.value, PANEL_URL);
+          if (r.needsConfirm) return renderLogin('login', 'Conta criada. Confirme o e-mail recebido e depois entre.', true);
+        } else {
+          await db.signIn(email, f.password.value);
+        }
+        return boot();
+      } catch (e) { fail(U.errMsg(e)); }
+    });
+  }
+
+  function renderNotAuthorized(email) {
+    $view.innerHTML = shell(`
+      <h2 style="font-size:1.5rem">Código de convite</h2>
+      <p>Você entrou como <b>${esc(email)}</b>. Digite o código que o gerenciador te enviou para liberar o painel.</p>
+      <form id="codeForm" style="margin-top:1rem">
+        <div class="field"><input name="code" required maxlength="9" placeholder="ABC-123" autocomplete="one-time-code"
+          style="text-transform:uppercase;letter-spacing:0.25em;text-align:center;font-family:'Cinzel',serif;font-size:1.3rem"></div>
+        <button class="btn" type="submit">Ativar acesso</button>
+        <p class="hint" id="codeMsg" style="color:var(--bad)"></p>
+      </form>
+      <button class="btn ghost" data-x="out" style="margin-top:0.6rem">Sair</button>`);
+    $view.querySelector('[data-x=out]').onclick = async () => { await db.signOut(); renderLogin('login'); };
+    document.getElementById('codeForm').addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      const msg = document.getElementById('codeMsg'); const b = ev.target.querySelector('button');
+      b.disabled = true;
+      try {
+        const r = await db.claimInvite(ev.target.code.value);
+        if (r === 'ok') { U.toast('🙌 Acesso de gerenciador liberado!'); return boot(); }
+        msg.textContent = r === 'no_invite'
+          ? `Não há convite válido para ${email} (pode ter expirado ou excedido as tentativas). Peça um novo código.`
+          : `Código incorreto. Restam ${r.split(':')[1]} tentativa(s).`;
+      } catch (e) { msg.textContent = U.errMsg(e); }
+      b.disabled = false;
     });
   }
 
@@ -62,8 +115,8 @@
   }
   async function loadAll() {
     try {
-      const [d, m, v, r] = await Promise.all([db.devices(), db.members(), db.allDevotionals(), db.allRoutine()]);
-      S.devices = d; S.members = m; S.devotionals = v; S.routine = r;
+      const [d, m, v, r, a] = await Promise.all([db.devices(), db.members(), db.allDevotionals(), db.allRoutine(), db.listAdmins()]);
+      S.devices = d; S.members = m; S.devotionals = v; S.routine = r; S.admins = a;
     } catch (e) { U.toast('⚠️ ' + U.errMsg(e)); }
   }
   async function act(fn, okMsg) {
@@ -79,6 +132,7 @@
       ['people', 'Pessoas'],
       ['devotionals', 'Devocionais'],
       ['routine', 'Checklists da rotina'],
+      ['admins', 'Gerenciadores'],
     ];
     $view.innerHTML = `
       <div class="adm-head">
@@ -92,6 +146,7 @@
     if (S.tab === 'people') t.innerHTML = renderPeople();
     if (S.tab === 'devotionals') t.innerHTML = renderDevotionals();
     if (S.tab === 'routine') { t.innerHTML = renderRoutine(); bindRoutine(); }
+    if (S.tab === 'admins') { t.innerHTML = renderAdmins(); bindAdmins(); }
     const f = document.getElementById('fSearch');
     if (f) f.addEventListener('input', () => { S.filter = f.value; const pos = f.selectionStart; render(); const n = document.getElementById('fSearch'); n.focus(); n.setSelectionRange(pos, pos); });
   }
@@ -217,6 +272,65 @@
               : '<div class="dev-meta" style="padding:0.4rem 0">Nenhum aparelho vinculado. Aprove um pedido novo e escolha esta pessoa para continuar o progresso.</div>'}
           </div>`).join('') : '<div class="empty">Nenhuma pessoa cadastrada ainda.</div>'}
       </div>`;
+  }
+
+  // ─── Gerenciadores ───────────────────────────────────────────
+  const inviteMessage = (inv) =>
+    `Olá! Você foi convidado(a) para ser gerenciador(a) do ${CFG.APP_NAME}.\n\n` +
+    `1. Abra: ${PANEL_URL}\n2. Toque em "Recebi um convite — criar conta" e use o e-mail ${inv.email}\n` +
+    `   (se já tiver conta, é só entrar)\n3. Digite o código: ${inv.code}\n\nO código vale por 7 dias.`;
+
+  function renderAdmins() {
+    const list = S.admins || [];
+    const inv = S.lastInvite;
+    return `
+      ${inv ? `<div class="card panel invite-box">
+        <div class="section-h" style="margin-top:0">Convite para ${esc(inv.email)}</div>
+        <div class="code-box" style="margin:0.6rem 0 1rem"><div class="code-lbl">Código de convite</div>${esc(inv.code)}</div>
+        <p class="dev-meta">Envie a mensagem abaixo para a pessoa (WhatsApp, por exemplo). O código aparece só agora — se perder, gere outro.</p>
+        <textarea readonly id="inviteMsg" style="min-height:150px;margin-top:0.6rem;font-size:0.85rem">${esc(inviteMessage(inv))}</textarea>
+        <div class="toolbar" style="margin-top:0.6rem">
+          <button class="btn" data-act="copy-invite">📋 Copiar mensagem</button>
+          <a class="btn ghost" style="text-decoration:none" target="_blank" rel="noopener"
+             href="https://wa.me/?text=${encodeURIComponent(inviteMessage(inv))}">WhatsApp</a>
+          <button class="sbtn" data-act="close-invite">Fechar</button>
+        </div>
+      </div>` : ''}
+      <div class="card panel">
+        <p class="dev-meta" style="margin-bottom:1rem">Gerenciadores aprovam aparelhos, editam devocionais e adicionam outros gerenciadores.
+          Informe o e-mail da pessoa para gerar um <b>código de convite</b>.</p>
+        <form id="addAdmin" class="toolbar">
+          <input name="email" type="email" required placeholder="e-mail do novo gerenciador">
+          <button class="btn" type="submit">＋ Gerar convite</button>
+        </form>
+        ${list.map((a) => `
+          <div class="dev-row">
+            <div class="dev-main">
+              <div class="dev-name">${esc(a.email)} ${a.is_me ? '<span class="pill today">você</span>' : ''}
+                ${a.pending ? '<span class="pill pending">convite pendente</span>' : '<span class="pill approved">ativo</span>'}</div>
+              <div class="dev-meta">${a.pending ? `Convidado em ${U.fmtDateTime(a.since)} · expira em ${U.fmtDateTime(a.expires_at)}` : `Gerenciador desde ${U.fmtDateTime(a.since)}`}</div>
+            </div>
+            <div class="dev-actions">${a.is_me ? '' : a.pending
+              ? `<button class="sbtn" data-act="new-code" data-email="${esc(a.email)}">Novo código</button>
+                 <button class="sbtn bad" data-act="rm-admin" data-email="${esc(a.email)}">Cancelar convite</button>`
+              : `<button class="sbtn" data-act="reset-admin" data-email="${esc(a.email)}">Redefinir senha</button>
+                 <button class="sbtn bad" data-act="rm-admin" data-email="${esc(a.email)}">Remover</button>`}</div>
+          </div>`).join('') || '<div class="empty">Nenhum gerenciador listado.</div>'}
+      </div>`;
+  }
+  async function showInvite(email, fn) {
+    let code;
+    if (await act(async () => { code = await fn(); })) {
+      S.lastInvite = { email, code };
+      S.admins = await db.listAdmins(); render(); window.scrollTo({ top: 0 });
+    }
+  }
+  function bindAdmins() {
+    document.getElementById('addAdmin').addEventListener('submit', (ev) => {
+      ev.preventDefault();
+      const email = ev.target.email.value.trim().toLowerCase();
+      showInvite(email, () => db.addAdmin(email));
+    });
   }
 
   // ─── Devocionais ─────────────────────────────────────────────
@@ -395,9 +509,10 @@
   $view.addEventListener('click', async (e) => {
     const tabBtn = e.target.closest('[data-tab]');
     if (tabBtn) {
-      S.tab = tabBtn.dataset.tab;
+      S.tab = tabBtn.dataset.tab; S.lastInvite = null;
       render();
       if (S.tab === 'pending' || S.tab === 'people') { await loadDevices().catch(() => {}); render(); }
+      if (S.tab === 'admins') { S.admins = await db.listAdmins().catch(() => S.admins); render(); }
       return;
     }
     const b = e.target.closest('[data-act]');
@@ -405,7 +520,25 @@
     const id = b.dataset.id;
     const dev = () => S.devices.find((x) => x.id === id);
     switch (b.dataset.act) {
-      case 'logout': await db.signOut(); S.user = null; return renderLogin();
+      case 'logout': await db.signOut(); S.user = null; clearInterval(pollTimer); return renderLogin('login');
+      case 'new-code': return showInvite(b.dataset.email, () => db.addAdmin(b.dataset.email));
+      case 'reset-admin': {
+        const email = b.dataset.email;
+        if (!confirm(`Redefinir a senha de ${email}? A conta atual dela(e) será apagada e um novo código de convite será gerado para criar a conta de novo.`)) return;
+        return showInvite(email, () => db.resetAdminAccess(email));
+      }
+      case 'copy-invite': {
+        const t = document.getElementById('inviteMsg');
+        try { await navigator.clipboard.writeText(t.value); } catch (e) { t.select(); document.execCommand('copy'); }
+        return U.toast('📋 Mensagem copiada');
+      }
+      case 'close-invite': S.lastInvite = null; return render();
+      case 'rm-admin': {
+        const email = b.dataset.email;
+        if (!confirm(`Remover ${email} dos gerenciadores?`)) return;
+        if (await act(() => db.removeAdmin(email), 'Gerenciador removido')) { S.admins = await db.listAdmins(); render(); }
+        return;
+      }
       case 'refresh': await loadDevices(); render(); return U.toast('Atualizado');
       case 'approve': {
         const sel = document.querySelector(`select[data-for="${id}"]`);

@@ -23,9 +23,15 @@ Os devocionais e os checklists são editados no painel, sem mexer no código.
 | `sw.js`, `manifest.webmanifest`, `*.png` | PWA (offline, instalação, ícones) |
 | `01_schema.sql`, `02_seed.sql`, `03_tornar_gerenciador.sql` | Banco (já aplicados) |
 | `04_migracao_pessoas.sql` | Migração para o modelo pessoa × aparelhos (já aplicada) |
+| `05_gerenciadores.sql` | Convites e gestão de gerenciadores (já aplicado) |
 
 ## Atualizar o código
 Edite os arquivos, aumente `VERSION` em `sw.js` (ex.: `devo-v2`) e faça commit. O GitHub Pages republica sozinho.
 
-## Novo gerenciador
-Crie o usuário em Supabase → Authentication → Users e rode `03_tornar_gerenciador.sql` com o e-mail dele.
+## Gerenciadores
+No painel, aba **Gerenciadores**: informe o e-mail e toque em **Gerar convite**. Envie a mensagem com o **código** para a pessoa (WhatsApp).
+Ela abre o painel, toca em **Recebi um convite — criar conta**, cria a senha com aquele e-mail e digita o código.
+- O código vale 7 dias; 5 tentativas erradas invalidam o convite (gere um novo).
+- **Esqueci minha senha:** outro gerenciador toca em **Redefinir senha** ao lado do e-mail e envia o novo código.
+- Ninguém remove a si mesmo, e sempre sobra pelo menos um gerenciador.
+- O e-mail padrão do Supabase só entrega para o time do projeto, por isso o fluxo usa código em vez de e-mail e a opção *Confirm email* fica desligada.
