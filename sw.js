@@ -1,6 +1,6 @@
 // Service worker — permite abrir o app offline.
 // Ao publicar uma nova versão, aumente o número abaixo.
-const VERSION = 'devo-v1';
+const VERSION = 'devo-v2';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest',
   'app.css', 'config.js', 'common.js', 'db.js', 'app.js',
@@ -38,9 +38,17 @@ self.addEventListener('fetch', (e) => {
     return;
   }
 
-  // Arquivos do app, fontes e imagens: cache primeiro, atualiza em segundo plano
-  const cacheable = url.origin === location.origin ||
-    /fonts\.(googleapis|gstatic)\.com|images\.unsplash\.com|cdn\.jsdelivr\.net/.test(url.hostname);
+  // Arquivos do próprio app: rede primeiro (sempre a versão mais nova), cache se offline
+  if (url.origin === location.origin) {
+    e.respondWith(fetch(req).then((res) => {
+      if (res && res.ok) { const copy = res.clone(); caches.open(VERSION).then((c) => c.put(req, copy)); }
+      return res;
+    }).catch(() => caches.match(req)));
+    return;
+  }
+
+  // Fontes, imagens e biblioteca (CDN): cache primeiro, atualiza em segundo plano
+  const cacheable = /fonts\.(googleapis|gstatic)\.com|images\.unsplash\.com|cdn\.jsdelivr\.net/.test(url.hostname);
   if (!cacheable) return;
   e.respondWith(caches.open(VERSION).then(async (c) => {
     const hit = await c.match(req);

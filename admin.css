@@ -65,3 +65,12 @@ body.admin { background: radial-gradient(ellipse at top, #2a1e0d 0%, #120c05 70%
 .routine-item { display: flex; gap: 0.5rem; align-items: center; margin-bottom: 0.45rem; }
 .routine-item input[type=text] { flex: 1; }
 .routine-item input.pos { width: 64px; flex: 0 0 64px; text-align: center; }
+.link-row { display: flex; align-items: center; gap: 0.5rem; margin-top: 0.6rem; flex-wrap: wrap; }
+.link-row select, .move-row select { width: auto; flex: 1; min-width: 200px; padding: 0.5rem 0.7rem; font-size: 0.85rem; }
+.sug { color: var(--gold-light); font-weight: 400; }
+.dev-row.req { align-items: flex-start; }
+.person { border: 1px solid var(--glass-border); border-radius: 14px; padding: 0.8rem 0.9rem; margin-bottom: 0.8rem; background: rgba(0,0,0,0.15); }
+.person-head { display: flex; gap: 0.8rem; align-items: center; flex-wrap: wrap; padding-bottom: 0.5rem; border-bottom: 1px solid rgba(201,168,76,0.12); margin-bottom: 0.4rem; }
+.device-line { display: flex; gap: 0.6rem; align-items: center; justify-content: space-between; flex-wrap: wrap; padding: 0.55rem 0 0.55rem 0.4rem; border-bottom: 1px dashed rgba(201,168,76,0.1); }
+.device-line:last-child { border-bottom: 0; }
+.move-row { display: flex; gap: 0.5rem; width: 100%; }

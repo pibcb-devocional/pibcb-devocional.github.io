@@ -129,11 +129,12 @@
       dev = cache.get('device');
       if (!dev || !isNetErr(e)) return renderError(e);
       S.offline = true;
+      db.useMember(dev.member_id);
     }
     S.device = dev;
     stopPolling();
     if (!dev) return renderRequest();
-    if (dev.status === 'pending') return renderPending();
+    if (dev.status === 'pending' || (dev.status === 'approved' && !dev.member_id)) return renderPending();
     if (dev.status === 'blocked') return renderBlocked();
     return startApp();
   }
@@ -161,6 +162,8 @@
             <input id="fContact" name="contact" maxlength="120" autocomplete="tel" placeholder="Para o gerenciador te identificar"></div>
           <button class="btn" type="submit">Solicitar acesso</button>
         </form>
+        <p class="hint" style="margin-top:0.9rem">Já usava o app em outro celular? Use o mesmo nome:
+          o gerenciador vincula este aparelho a você e seu progresso continua.</p>
         <div class="hint">Código deste aparelho: <b>${U.deviceCode(S.uid)}</b></div>
         ${installBtn()}
       </div>`;
@@ -497,7 +500,7 @@
     $view.innerHTML = head() + `
       <div class="card more">
         <div class="card-title" style="padding:0 0 0.6rem">Este aparelho</div>
-        <div class="kv"><span>Nome</span><span>${U.esc(d.display_name || '—')}</span></div>
+        <div class="kv"><span>Pessoa</span><span>${U.esc((d.member && d.member.display_name) || d.display_name || '—')}</span></div>
         <div class="kv"><span>Código</span><span>${U.deviceCode(S.uid)}</span></div>
         <div class="kv"><span>Status</span><span>✅ Aprovado</span></div>
         <div class="kv"><span>Aparelho</span><span>${U.esc(d.device_label || U.deviceLabel())}</span></div>
@@ -508,8 +511,9 @@
       </div>
       <div class="card more">
         <p style="font-size:0.85rem;line-height:1.6;color:rgba(245,237,216,0.7)">
-          Seu acesso está vinculado a este aparelho. Se você limpar os dados do navegador ou desinstalar o app,
-          será preciso solicitar acesso novamente.</p>
+          Seu progresso fica guardado na sua conta de pessoa. Se trocar de celular, limpar os dados do navegador
+          ou reinstalar o app, basta solicitar acesso de novo: o gerenciador vincula o novo aparelho a você e
+          seu histórico continua de onde parou.</p>
       </div>`;
   }
 
@@ -546,6 +550,12 @@
   // ─── Service worker ──────────────────────────────────────────
   if ('serviceWorker' in navigator && location.protocol !== 'file:') {
     window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+    // Versão nova instalada → recarrega uma vez para usar os arquivos novos
+    const hadController = !!navigator.serviceWorker.controller;
+    let reloaded = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (hadController && !reloaded) { reloaded = true; location.reload(); }
+    });
   }
 
   boot();

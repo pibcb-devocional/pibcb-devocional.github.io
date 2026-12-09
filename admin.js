@@ -7,7 +7,7 @@
   const $view = document.getElementById('view');
   const esc = U.esc;
   const PERIOD_NAMES = { morning: '🌅 Manhã — Consagração', day: '🧠 Durante o Dia — Vigilância', night: '🌆 Noite — Exame Espiritual' };
-  const S = { user: null, tab: 'pending', devices: [], devotionals: [], routine: [], filter: '', status: 'all' };
+  const S = { user: null, tab: 'pending', devices: [], members: [], devotionals: [], routine: [], filter: '' };
 
   if (window.IS_DEMO) document.getElementById('demoBanner').hidden = false;
 
@@ -23,7 +23,7 @@
     if (!S.user) return renderLogin();
     await loadAll();
     render();
-    setInterval(async () => { if (S.tab === 'pending' || S.tab === 'devices') { await loadDevices(); if (!document.querySelector('input:focus')) render(); } }, 30000);
+    setInterval(async () => { if (S.tab === 'pending' || S.tab === 'people') { await loadDevices(); if (!document.querySelector('input:focus, select:focus') && !document.querySelector('.move-row:not([hidden])')) render(); } }, 30000);
   }
 
   function renderLogin(msg) {
@@ -56,11 +56,14 @@
   }
 
   // ─── Dados ───────────────────────────────────────────────────
-  async function loadDevices() { S.devices = await db.devices(); }
+  async function loadDevices() {
+    const [d, m] = await Promise.all([db.devices(), db.members()]);
+    S.devices = d; S.members = m;
+  }
   async function loadAll() {
     try {
-      const [d, v, r] = await Promise.all([db.devices(), db.allDevotionals(), db.allRoutine()]);
-      S.devices = d; S.devotionals = v; S.routine = r;
+      const [d, m, v, r] = await Promise.all([db.devices(), db.members(), db.allDevotionals(), db.allRoutine()]);
+      S.devices = d; S.members = m; S.devotionals = v; S.routine = r;
     } catch (e) { U.toast('⚠️ ' + U.errMsg(e)); }
   }
   async function act(fn, okMsg) {
@@ -73,7 +76,7 @@
     const pending = S.devices.filter((d) => d.status === 'pending').length;
     const tabs = [
       ['pending', `Solicitações${pending ? `<span class="badge">${pending}</span>` : ''}`],
-      ['devices', 'Aparelhos'],
+      ['people', 'Pessoas'],
       ['devotionals', 'Devocionais'],
       ['routine', 'Checklists da rotina'],
     ];
@@ -86,68 +89,133 @@
       <div id="tab"></div>`;
     const t = document.getElementById('tab');
     if (S.tab === 'pending') t.innerHTML = renderPending();
-    if (S.tab === 'devices') t.innerHTML = renderDevices();
+    if (S.tab === 'people') t.innerHTML = renderPeople();
     if (S.tab === 'devotionals') t.innerHTML = renderDevotionals();
     if (S.tab === 'routine') { t.innerHTML = renderRoutine(); bindRoutine(); }
     const f = document.getElementById('fSearch');
     if (f) f.addEventListener('input', () => { S.filter = f.value; const pos = f.selectionStart; render(); const n = document.getElementById('fSearch'); n.focus(); n.setSelectionRange(pos, pos); });
-    const s = document.getElementById('fStatus');
-    if (s) s.addEventListener('change', () => { S.status = s.value; render(); });
   }
 
-  // ─── Aparelhos ───────────────────────────────────────────────
-  const statusPill = (s) => `<span class="pill ${s}">${{ pending: 'pendente', approved: 'aprovado', blocked: 'bloqueado' }[s]}</span>`;
-  function deviceRow(d) {
-    const acts = [];
-    if (d.status !== 'approved') acts.push(`<button class="sbtn ok" data-act="approve" data-id="${d.id}">✓ Aprovar</button>`);
-    if (d.status !== 'blocked') acts.push(`<button class="sbtn bad" data-act="block" data-id="${d.id}">✕ ${d.status === 'pending' ? 'Recusar' : 'Bloquear'}</button>`);
-    if (d.status !== 'pending') acts.push(`<button class="sbtn" data-act="remove" data-id="${d.id}" title="Remove o aparelho e seu progresso; ele poderá pedir acesso de novo">Excluir</button>`);
-    return `<div class="dev-row">
+  // ─── Pessoas × aparelhos ─────────────────────────────────────
+  const statusPill = (s) => `<span class="pill ${s}">${{ pending: 'pendente', approved: 'ativo', blocked: 'bloqueado' }[s]}</span>`;
+  const norm = (x) => String(x || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/\D+/g, (m) => m).trim();
+  const digits = (x) => String(x || '').replace(/\D/g, '');
+  const memberName = (id) => (S.members.find((m) => m.id === id) || {}).display_name || '—';
+  const memberLabel = (m) => `${m.display_name} · ${m.device_count} aparelho(s)${m.last_day ? ' · ativo em ' + U.fmtShort(m.last_day) : ''}`;
+
+  // Sugere uma pessoa existente com nome ou contato parecido
+  function suggestMember(d) {
+    const n = norm(d.display_name); const first = n.split(/\s+/)[0]; const tel = digits(d.contact);
+    let best = null; let score = 0;
+    S.members.forEach((m) => {
+      const mn = norm(m.display_name); let sc = 0;
+      if (tel.length >= 8 && digits(m.contact).endsWith(tel.slice(-8))) sc += 3;
+      if (d.contact && m.contact && norm(d.contact) === norm(m.contact)) sc += 3;
+      if (mn === n) sc += 3; else if (mn.includes(n) || n.includes(mn)) sc += 2;
+      else if (first.length > 2 && mn.split(/\s+/)[0] === first) sc += 1;
+      if (sc > score) { score = sc; best = m; }
+    });
+    return score >= 2 ? best : null;
+  }
+
+  function memberSelect(id, selected, excludeId) {
+    return `<select class="mselect" data-for="${id}">
+      <option value="">➕ Nova pessoa</option>
+      ${S.members.filter((m) => m.id !== excludeId).map((m) =>
+        `<option value="${m.id}" ${selected === m.id ? 'selected' : ''}>🔗 ${esc(memberLabel(m))}</option>`).join('')}
+    </select>`;
+  }
+
+  function requestRow(d) {
+    const sug = suggestMember(d);
+    return `<div class="dev-row req">
       <div class="dev-main">
         <div class="dev-name">${esc(d.display_name)} ${statusPill(d.status)}</div>
         <div class="dev-meta">
           Código <span class="dev-code">${U.deviceCode(d.id)}</span> · ${esc(d.device_label || '—')}
-          ${d.contact ? ` · ${esc(d.contact)}` : ''}<br>
-          Pediu em ${U.fmtDateTime(d.requested_at)}
-          ${d.status !== 'pending' ? ` · decidido em ${U.fmtDateTime(d.decided_at)}` : ''}
-          ${d.status === 'approved' ? `<br>Último acesso ${U.fmtDateTime(d.last_seen_at)} · ${d.active_days || 0} dias ativos · ${d.full_days || 0} completos` : ''}
+          ${d.contact ? ` · ${esc(d.contact)}` : ''}<br>Pediu em ${U.fmtDateTime(d.requested_at)}
+          ${sug ? `<br><b class="sug">💡 Parece ser ${esc(sug.display_name)}, que já está cadastrado(a). Pré-selecionei o vínculo.</b>` : ''}
+        </div>
+        <div class="link-row">
+          <label class="dev-meta">Aprovar como:</label>
+          ${memberSelect(d.id, sug ? sug.id : '')}
         </div>
       </div>
-      <div class="dev-actions">${acts.join('')}</div>
+      <div class="dev-actions">
+        <button class="sbtn ok" data-act="approve" data-id="${d.id}">✓ Aprovar</button>
+        ${d.status === 'pending'
+          ? `<button class="sbtn bad" data-act="block" data-id="${d.id}">✕ Recusar</button>`
+          : `<button class="sbtn" data-act="remove" data-id="${d.id}">Excluir</button>`}
+      </div>
     </div>`;
   }
+
   function renderPending() {
     const list = S.devices.filter((d) => d.status === 'pending');
+    const refused = S.devices.filter((d) => d.status === 'blocked' && !d.member_id);
     return `<div class="card panel">
-      <div class="toolbar"><span class="dev-meta">Confira o código que aparece no celular da pessoa antes de aprovar.</span>
+      <div class="toolbar"><span class="dev-meta">Confira o código que aparece no celular. Se a pessoa já usava o app
+        (trocou de celular ou reinstalou), escolha <b>🔗 o nome dela</b> para o progresso continuar.</span>
         <button class="sbtn" data-act="refresh">↻ Atualizar</button></div>
-      ${list.length ? list.map(deviceRow).join('') : '<div class="empty">Nenhuma solicitação pendente. 🙌</div>'}
+      ${list.length ? list.map(requestRow).join('') : '<div class="empty">Nenhuma solicitação pendente. 🙌</div>'}
+    </div>
+    ${refused.length ? `<div class="card panel"><div class="section-h" style="margin-top:0">Recusados</div>
+      ${refused.map(requestRow).join('')}</div>` : ''}`;
+  }
+
+  function deviceLine(d, m) {
+    const acts = [];
+    if (d.status === 'approved') acts.push(`<button class="sbtn bad" data-act="block" data-id="${d.id}">Bloquear</button>`);
+    if (d.status === 'blocked') acts.push(`<button class="sbtn ok" data-act="unblock" data-id="${d.id}">Desbloquear</button>`);
+    if (S.members.length > 1) acts.push(`<button class="sbtn" data-act="move" data-id="${d.id}">Mover…</button>`);
+    acts.push(`<button class="sbtn" data-act="remove" data-id="${d.id}" title="Remove só o aparelho; o progresso da pessoa é mantido">Remover</button>`);
+    return `<div class="device-line">
+      <div class="dev-meta">📱 <span class="dev-code">${U.deviceCode(d.id)}</span> ${statusPill(d.status)} · ${esc(d.device_label || '—')}<br>
+        Último acesso ${U.fmtDateTime(d.last_seen_at)} · desde ${U.fmtDateTime(d.decided_at)}</div>
+      <div class="dev-actions">${acts.join('')}</div>
+      <div class="move-row" id="move-${d.id}" hidden>
+        <select class="mselect" data-move="${d.id}">
+          ${S.members.filter((x) => x.id !== m.id).map((x) => `<option value="${x.id}">${esc(memberLabel(x))}</option>`).join('')}
+        </select>
+        <button class="sbtn gold" data-act="do-move" data-id="${d.id}">Mover</button>
+      </div>
     </div>`;
   }
-  function renderDevices() {
+
+  function renderPeople() {
     const today = U.isoDay();
-    const all = S.devices;
-    const q = S.filter.trim().toLowerCase();
-    const list = all.filter((d) => (S.status === 'all' || d.status === S.status) &&
-      (!q || [d.display_name, d.contact, U.deviceCode(d.id), d.device_label].join(' ').toLowerCase().includes(q.replace('-', '')) ||
-        U.deviceCode(d.id).toLowerCase().includes(q)));
+    const q = norm(S.filter);
+    const devs = (m) => S.devices.filter((d) => d.member_id === m.id);
+    const list = S.members.filter((m) => !q || norm(m.display_name + ' ' + (m.contact || '')).includes(q) ||
+      devs(m).some((d) => U.deviceCode(d.id).toLowerCase().replace('-', '').includes(q.replace('-', ''))));
     return `
       <div class="kpis">
-        <div class="kpi"><b>${all.filter((d) => d.status === 'approved').length}</b><span>Aprovados</span></div>
-        <div class="kpi"><b>${all.filter((d) => d.status === 'pending').length}</b><span>Pendentes</span></div>
-        <div class="kpi"><b>${all.filter((d) => d.last_day === today).length}</b><span>Ativos hoje</span></div>
-        <div class="kpi"><b>${all.filter((d) => d.status === 'blocked').length}</b><span>Bloqueados</span></div>
+        <div class="kpi"><b>${S.members.length}</b><span>Pessoas</span></div>
+        <div class="kpi"><b>${S.devices.filter((d) => d.status === 'approved' && d.member_id).length}</b><span>Aparelhos ativos</span></div>
+        <div class="kpi"><b>${S.members.filter((m) => m.last_day === today).length}</b><span>Ativos hoje</span></div>
+        <div class="kpi"><b>${S.devices.filter((d) => d.status === 'pending').length}</b><span>Pendentes</span></div>
       </div>
       <div class="card panel">
         <div class="toolbar">
-          <input id="fSearch" placeholder="Buscar por nome, contato ou código" value="${esc(S.filter)}">
-          <select id="fStatus">
-            ${[['all', 'Todos'], ['approved', 'Aprovados'], ['pending', 'Pendentes'], ['blocked', 'Bloqueados']]
-              .map(([v, l]) => `<option value="${v}" ${S.status === v ? 'selected' : ''}>${l}</option>`).join('')}
-          </select>
+          <input id="fSearch" placeholder="Buscar por nome, contato ou código do aparelho" value="${esc(S.filter)}">
           <button class="sbtn" data-act="refresh">↻</button>
         </div>
-        ${list.length ? list.map(deviceRow).join('') : '<div class="empty">Nenhum aparelho encontrado.</div>'}
+        ${list.length ? list.map((m) => `
+          <div class="person">
+            <div class="person-head">
+              <div class="dev-main">
+                <div class="dev-name">${esc(m.display_name)}</div>
+                <div class="dev-meta">${m.contact ? esc(m.contact) + ' · ' : ''}${m.active_days || 0} dias ativos ·
+                  ${m.full_days || 0} completos${m.last_day ? ' · último dia ' + esc(U.fmtShort(m.last_day)) : ''}</div>
+              </div>
+              <div class="dev-actions">
+                <button class="sbtn" data-act="rename" data-id="${m.id}">Renomear</button>
+                <button class="sbtn bad" data-act="del-member" data-id="${m.id}">Excluir pessoa</button>
+              </div>
+            </div>
+            ${devs(m).length ? devs(m).map((d) => deviceLine(d, m)).join('')
+              : '<div class="dev-meta" style="padding:0.4rem 0">Nenhum aparelho vinculado. Aprove um pedido novo e escolha esta pessoa para continuar o progresso.</div>'}
+          </div>`).join('') : '<div class="empty">Nenhuma pessoa cadastrada ainda.</div>'}
       </div>`;
   }
 
@@ -329,7 +397,7 @@
     if (tabBtn) {
       S.tab = tabBtn.dataset.tab;
       render();
-      if (S.tab === 'pending' || S.tab === 'devices') { await loadDevices().catch(() => {}); render(); }
+      if (S.tab === 'pending' || S.tab === 'people') { await loadDevices().catch(() => {}); render(); }
       return;
     }
     const b = e.target.closest('[data-act]');
@@ -339,17 +407,46 @@
     switch (b.dataset.act) {
       case 'logout': await db.signOut(); S.user = null; return renderLogin();
       case 'refresh': await loadDevices(); render(); return U.toast('Atualizado');
-      case 'approve':
-        if (await act(() => db.setDeviceStatus(id, 'approved'), `✓ ${dev().display_name} aprovado(a)`)) { await loadDevices(); render(); }
+      case 'approve': {
+        const sel = document.querySelector(`select[data-for="${id}"]`);
+        const target = sel ? sel.value : '';
+        const name = dev().display_name;
+        if (target && !confirm(`Vincular este aparelho a ${memberName(target)}? O progresso dela(e) passa a aparecer neste celular.`)) return;
+        if (await act(() => db.approveDevice(id, target || null),
+          target ? `🔗 Aparelho vinculado a ${memberName(target)}` : `✓ ${name} aprovado(a)`)) { await loadDevices(); render(); }
         return;
+      }
       case 'block':
-        if (!confirm(`Bloquear o acesso de ${dev().display_name}?`)) return;
+        if (!confirm(dev().status === 'pending' ? `Recusar o pedido de ${dev().display_name}?` : 'Bloquear este aparelho? O progresso da pessoa é mantido.')) return;
         if (await act(() => db.setDeviceStatus(id, 'blocked'), 'Aparelho bloqueado')) { await loadDevices(); render(); }
         return;
-      case 'remove':
-        if (!confirm(`Excluir ${dev().display_name} e todo o progresso deste aparelho? Ele poderá pedir acesso de novo.`)) return;
-        if (await act(() => db.removeDevice(id), 'Aparelho excluído')) { await loadDevices(); render(); }
+      case 'unblock':
+        if (await act(() => db.setDeviceStatus(id, 'approved'), 'Aparelho desbloqueado')) { await loadDevices(); render(); }
         return;
+      case 'move': { const r = document.getElementById('move-' + id); r.hidden = !r.hidden; return; }
+      case 'do-move': {
+        const target = document.querySelector(`select[data-move="${id}"]`).value;
+        if (!confirm(`Mover este aparelho para ${memberName(target)}?`)) return;
+        if (await act(() => db.approveDevice(id, target), `Aparelho movido para ${memberName(target)}`)) { await loadDevices(); render(); }
+        return;
+      }
+      case 'remove':
+        if (!confirm('Remover este aparelho? Ele perde o acesso e precisará pedir de novo. O progresso da pessoa é mantido.')) return;
+        if (await act(() => db.removeDevice(id), 'Aparelho removido')) { await loadDevices(); render(); }
+        return;
+      case 'rename': {
+        const m = S.members.find((x) => x.id === id);
+        const n = prompt('Novo nome:', m.display_name);
+        if (!n || n.trim().length < 2) return;
+        if (await act(() => db.renameMember(id, n.trim()), 'Nome atualizado')) { await loadDevices(); render(); }
+        return;
+      }
+      case 'del-member': {
+        const m = S.members.find((x) => x.id === id);
+        if (!confirm(`Excluir ${m.display_name}? Isso apaga TODO o progresso e as notas dela(e) e remove os aparelhos vinculados. Não dá para desfazer.`)) return;
+        if (await act(() => db.deleteMember(id), 'Pessoa excluída')) { await loadDevices(); render(); }
+        return;
+      }
       case 'new-dev': return openEditor(blankDev());
       case 'edit-dev': return openEditor(S.devotionals.find((x) => String(x.id) === id));
       case 'dup-dev': {
