@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>Devocional PIBCB</title>
+<meta name="description" content="Devocional diário com checklists e acompanhamento de progresso.">
+<meta name="theme-color" content="#1A1209">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="favicon.png" type="image/png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Devocional">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;0,600;1,300;1,400&family=Cinzel:wght@400;600&family=Lato:wght@300;400;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+  <div class="bg-nature" id="bg"></div>
+  <div class="bg-overlay"></div>
+
+  <div class="demo-banner" id="demoBanner" hidden>
+    MODO DEMONSTRAÇÃO · dados só neste navegador · <a href="admin.html">abrir painel</a>
+  </div>
+
+  <main class="content" id="view">
+    <div class="splash"><div class="spinner"></div></div>
+  </main>
+
+  <nav class="tabbar" id="tabbar" hidden>
+    <button data-tab="today" class="active"><span>🏠</span>Hoje</button>
+    <button data-tab="history"><span>📅</span>Progresso</button>
+    <button data-tab="more"><span>⚙️</span>Mais</button>
+  </nav>
+
+  <!-- Instruções de instalação -->
+  <div class="sheet-backdrop" id="installSheet" hidden>
+    <div class="sheet">
+      <div class="sheet-title">Instalar o app</div>
+      <div id="installBody"></div>
+      <button class="btn ghost" data-close>Fechar</button>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <script src="config.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.js"></script>
+  <script src="common.js"></script>
+  <script src="db.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
