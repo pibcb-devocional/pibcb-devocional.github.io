@@ -19,6 +19,7 @@
     try {
       S.user = await db.adminUser();
       if (S.user && !(await db.isAdmin())) return renderNotAuthorized(S.user.email);
+      if (S.user && (await db.mustChangePassword())) return renderChangePassword(S.user.email);
     } catch (e) { S.user = null; }
     if (!S.user) return renderLogin('login');
     await loadAll();
@@ -39,8 +40,7 @@
       $view.innerHTML = shell(`
         <h2 style="font-size:1.5rem">Esqueci minha senha</h2>
         <p>Peça a outro gerenciador para abrir a aba <b>Gerenciadores</b> e tocar em <b>Redefinir senha</b> ao lado do seu e-mail.</p>
-        <p style="margin-top:0.6rem">Ele vai receber um <b>novo código de convite</b>. Com ele, você toca em
-          <b>Criar conta de gerenciador</b> aqui, cria uma senha nova e digita o código.</p>
+        <p style="margin-top:0.6rem">Ele vai te passar uma <b>senha provisória</b>. Entre com ela e o painel vai pedir para você criar uma senha nova.</p>
         <div class="auth-links"><button class="link-btn" data-auth="login">Voltar para entrar</button></div>`);
       document.querySelectorAll('[data-auth]').forEach((b) => b.addEventListener('click', () => renderLogin(b.dataset.auth)));
       return;
@@ -78,6 +78,29 @@
         }
         return boot();
       } catch (e) { fail(U.errMsg(e)); }
+    });
+  }
+
+  function renderChangePassword(email) {
+    $view.innerHTML = shell(`
+      <h2 style="font-size:1.5rem">Crie sua senha</h2>
+      <p>Você entrou como <b>${esc(email)}</b> com uma senha provisória. Para continuar, escolha uma senha só sua.</p>
+      <form id="pwForm" style="margin-top:1rem">
+        <input type="email" name="username" value="${esc(email)}" autocomplete="username" hidden>
+        <div class="field"><label>Nova senha</label><input name="password" type="password" required minlength="8" autocomplete="new-password"><small>Mínimo de 8 caracteres.</small></div>
+        <div class="field"><label>Confirmar nova senha</label><input name="password2" type="password" required minlength="8" autocomplete="new-password"></div>
+        <button class="btn" type="submit">Salvar e entrar</button>
+        <p class="hint" id="pwMsg" style="color:var(--bad)"></p>
+      </form>
+      <button class="btn ghost" data-x="out" style="margin-top:0.6rem">Sair</button>`);
+    $view.querySelector('[data-x=out]').onclick = async () => { await db.signOut(); renderLogin('login'); };
+    document.getElementById('pwForm').addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      const f = ev.target; const b = f.querySelector('button'); const msg = document.getElementById('pwMsg');
+      if (f.password.value !== f.password2.value) { msg.textContent = 'As senhas não conferem.'; return; }
+      b.disabled = true;
+      try { await db.changeOwnPassword(f.password.value); U.toast('🔒 Senha criada!'); return boot(); }
+      catch (e) { msg.textContent = U.errMsg(e); b.disabled = false; }
     });
   }
 
@@ -280,10 +303,35 @@
     `1. Abra: ${PANEL_URL}\n2. Toque em "Recebi um convite — criar conta" e use o e-mail ${inv.email}\n` +
     `   (se já tiver conta, é só entrar)\n3. Digite o código: ${inv.code}\n\nO código vale por 7 dias.`;
 
+  const accessMessage = (inv) =>
+    `Olá! ${inv.reset ? 'Sua senha' : 'Seu acesso'} de gerenciador(a) do ${CFG.APP_NAME} ${inv.reset ? 'foi redefinida' : 'está pronto'}.\n\n` +
+    `1. Abra: ${PANEL_URL}\n2. E-mail: ${inv.email}\n3. Senha provisória: ${inv.password}\n\n` +
+    `No primeiro acesso o painel vai pedir para você criar uma senha nova.`;
+  const genTempPassword = () => {
+    const A = 'ABCDEFGHJKMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789';
+    const r = crypto.getRandomValues(new Uint32Array(8)); let p = '';
+    for (const n of r) p += A[n % A.length];
+    return p.slice(0, 4) + '-' + p.slice(4);
+  };
+
   function renderAdmins() {
     const list = S.admins || [];
     const inv = S.lastInvite;
+    const acc = S.lastAccess;
     return `
+      ${acc ? `<div class="card panel invite-box">
+        <div class="section-h" style="margin-top:0">${acc.reset ? 'Senha redefinida' : 'Acesso criado'} para ${esc(acc.email)}</div>
+        <div class="code-box" style="margin:0.6rem 0 1rem"><div class="code-lbl">Senha provisória</div>${esc(acc.password)}</div>
+        <p class="dev-meta">Envie os dados abaixo para a pessoa. No primeiro acesso ela será obrigada a criar uma senha nova.
+          A senha provisória aparece só agora.</p>
+        <textarea readonly id="inviteMsg" style="min-height:150px;margin-top:0.6rem;font-size:0.85rem">${esc(accessMessage(acc))}</textarea>
+        <div class="toolbar" style="margin-top:0.6rem">
+          <button class="btn" data-act="copy-invite">📋 Copiar mensagem</button>
+          <a class="btn ghost" style="text-decoration:none" target="_blank" rel="noopener"
+             href="https://wa.me/?text=${encodeURIComponent(accessMessage(acc))}">WhatsApp</a>
+          <button class="sbtn" data-act="close-invite">Fechar</button>
+        </div>
+      </div>` : ''}
       ${inv ? `<div class="card panel invite-box">
         <div class="section-h" style="margin-top:0">Convite para ${esc(inv.email)}</div>
         <div class="code-box" style="margin:0.6rem 0 1rem"><div class="code-lbl">Código de convite</div>${esc(inv.code)}</div>
@@ -298,16 +346,26 @@
       </div>` : ''}
       <div class="card panel">
         <p class="dev-meta" style="margin-bottom:1rem">Gerenciadores aprovam aparelhos, editam devocionais e adicionam outros gerenciadores.
-          Informe o e-mail da pessoa para gerar um <b>código de convite</b>.</p>
-        <form id="addAdmin" class="toolbar">
-          <input name="email" type="email" required placeholder="e-mail do novo gerenciador">
-          <button class="btn" type="submit">＋ Gerar convite</button>
+          Informe o e-mail e escolha: <b>Criar acesso direto</b> (com senha provisória, trocada no primeiro acesso)
+          ou <b>Gerar convite</b> (a pessoa cria a própria conta e digita um código).</p>
+        <form id="addAdmin">
+          <div class="toolbar">
+            <input name="email" type="email" required placeholder="e-mail do novo gerenciador" autocomplete="off">
+          </div>
+          <div class="toolbar" style="margin-top:0.5rem">
+            <input name="password" type="text" minlength="8" value="${esc(S.tempPw || (S.tempPw = genTempPassword()))}"
+              autocomplete="off" spellcheck="false" title="Senha provisória" style="font-family:monospace;max-width:12rem">
+            <button class="sbtn" type="button" data-act="regen-pw" title="Gerar outra senha">↻</button>
+            <button class="btn" type="submit" name="mode" value="direct">＋ Criar acesso direto</button>
+            <button class="btn ghost" type="submit" name="mode" value="invite">Gerar convite</button>
+          </div>
+          <small class="dev-meta">Senha provisória (mín. 8 caracteres) — usada só no acesso direto.</small>
         </form>
         ${list.map((a) => `
           <div class="dev-row">
             <div class="dev-main">
               <div class="dev-name">${esc(a.email)} ${a.is_me ? '<span class="pill today">você</span>' : ''}
-                ${a.pending ? '<span class="pill pending">convite pendente</span>' : '<span class="pill approved">ativo</span>'}</div>
+                ${a.pending ? '<span class="pill pending">convite pendente</span>' : a.must_change ? '<span class="pill pending">senha provisória</span>' : '<span class="pill approved">ativo</span>'}</div>
               <div class="dev-meta">${a.pending ? `Convidado em ${U.fmtDateTime(a.since)} · expira em ${U.fmtDateTime(a.expires_at)}` : `Gerenciador desde ${U.fmtDateTime(a.since)}`}</div>
             </div>
             <div class="dev-actions">${a.is_me ? '' : a.pending
@@ -318,9 +376,18 @@
           </div>`).join('') || '<div class="empty">Nenhum gerenciador listado.</div>'}
       </div>`;
   }
+  async function showAccess(email, password, reset) {
+    let r;
+    if (await act(async () => { r = await db.setAdminPassword(email, password); })) {
+      S.lastInvite = null; S.tempPw = null;
+      S.lastAccess = { email, password, reset: reset || r === 'updated' };
+      S.admins = await db.listAdmins(); render(); window.scrollTo({ top: 0 });
+    }
+  }
   async function showInvite(email, fn) {
     let code;
     if (await act(async () => { code = await fn(); })) {
+      S.lastAccess = null;
       S.lastInvite = { email, code };
       S.admins = await db.listAdmins(); render(); window.scrollTo({ top: 0 });
     }
@@ -328,9 +395,16 @@
   function bindAdmins() {
     document.getElementById('addAdmin').addEventListener('submit', (ev) => {
       ev.preventDefault();
-      const email = ev.target.email.value.trim().toLowerCase();
-      showInvite(email, () => db.addAdmin(email));
+      const f = ev.target;
+      const email = f.email.value.trim().toLowerCase();
+      const mode = (ev.submitter && ev.submitter.value) || 'direct';
+      if (mode === 'invite') return showInvite(email, () => db.addAdmin(email));
+      const pw = f.password.value.trim();
+      if (pw.length < 8) return U.toast('⚠️ A senha provisória precisa ter pelo menos 8 caracteres', 4000);
+      showAccess(email, pw, false);
     });
+    const pw = document.querySelector('#addAdmin [name=password]');
+    if (pw) pw.addEventListener('input', () => { S.tempPw = pw.value; });
   }
 
   // ─── Devocionais ─────────────────────────────────────────────
@@ -524,15 +598,22 @@
       case 'new-code': return showInvite(b.dataset.email, () => db.addAdmin(b.dataset.email));
       case 'reset-admin': {
         const email = b.dataset.email;
-        if (!confirm(`Redefinir a senha de ${email}? A conta atual dela(e) será apagada e um novo código de convite será gerado para criar a conta de novo.`)) return;
-        return showInvite(email, () => db.resetAdminAccess(email));
+        const pw = prompt(`Nova senha provisória para ${email} (mín. 8 caracteres).\nNo próximo acesso a pessoa será obrigada a criar uma senha nova.`, genTempPassword());
+        if (pw === null) return;
+        if (pw.trim().length < 8) return U.toast('⚠️ A senha provisória precisa ter pelo menos 8 caracteres', 4000);
+        return showAccess(email, pw.trim(), true);
+      }
+      case 'regen-pw': {
+        S.tempPw = genTempPassword();
+        const i = document.querySelector('#addAdmin [name=password]'); if (i) i.value = S.tempPw;
+        return;
       }
       case 'copy-invite': {
         const t = document.getElementById('inviteMsg');
         try { await navigator.clipboard.writeText(t.value); } catch (e) { t.select(); document.execCommand('copy'); }
         return U.toast('📋 Mensagem copiada');
       }
-      case 'close-invite': S.lastInvite = null; return render();
+      case 'close-invite': S.lastInvite = null; S.lastAccess = null; return render();
       case 'rm-admin': {
         const email = b.dataset.email;
         if (!confirm(`Remover ${email} dos gerenciadores?`)) return;

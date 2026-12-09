@@ -1,11 +1,11 @@
 // Service worker — permite abrir o app offline.
 // Ao publicar uma nova versão, aumente o número abaixo.
-const VERSION = 'devo-v3';
+const VERSION = 'devo-v4';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest',
-  'app.css', 'config.js', 'common.js', 'db.js', 'app.js',
-  'icon-192.png', 'icon-512.png', 'apple-touch-icon.png', 'favicon.png',
-  'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.js',
+  'css/app.css',
+  'js/config.js', 'js/vendor/supabase.js', 'js/demo-seed.js', 'js/common.js', 'js/db.js', 'js/app.js',
+  'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png', 'icons/favicon.png',
 ];
 
 self.addEventListener('install', (e) => {

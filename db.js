@@ -115,6 +115,13 @@
       async addAdmin(email) { return must(await c.rpc('add_admin', { p_email: email })); },          // devolve o código
       async resetAdminAccess(email) { return must(await c.rpc('reset_admin_access', { p_email: email })); }, // novo código
       async removeAdmin(email) { must(await c.rpc('remove_admin', { p_email: email })); },
+      // Acesso direto: cria (ou redefine) com senha provisória → 'created' | 'updated'
+      async setAdminPassword(email, pw) { return must(await c.rpc('set_admin_password', { p_email: email, p_password: pw })); },
+      async mustChangePassword() { return must(await c.rpc('admin_must_change_password')) === true; },
+      async changeOwnPassword(pw) {
+        must(await c.auth.updateUser({ password: pw }));
+        must(await c.rpc('admin_password_changed'));
+      },
       async devices() {
         return must(await c.from('devices').select('*').order('requested_at', { ascending: false }));
       },
@@ -272,6 +279,19 @@
         s.admins = (s.admins || []).filter((a) => a.email !== email); save(s);
         return this.addAdmin(email);
       },
+      async setAdminPassword(email, pw) {
+        const s = st(); const e = email.trim().toLowerCase();
+        if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e)) throw new Error('E-mail inválido');
+        if ((pw || '').length < 8) throw new Error('A senha provisória precisa ter pelo menos 8 caracteres');
+        if (e === s.adminEmail) throw new Error('Para trocar a sua própria senha, peça a outro gerenciador');
+        s.admins = s.admins || [];
+        const old = s.admins.find((a) => a.email === e && !a.pending);
+        s.admins = s.admins.filter((a) => a.email !== e);
+        s.admins.push({ email: e, since: old ? old.since : now(), pending: false, must_change: true });
+        save(s); return old ? 'updated' : 'created';
+      },
+      async mustChangePassword() { const s = st(); return !!(s.admins || []).find((a) => a.email === s.adminEmail && a.must_change); },
+      async changeOwnPassword() { const s = st(); const a = (s.admins || []).find((x) => x.email === s.adminEmail); if (a) a.must_change = false; save(s); },
       async removeAdmin(email) {
         const s = st(); const e = email.toLowerCase();
         if (e === s.adminEmail) throw new Error('Você não pode remover a si mesmo');
