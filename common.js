@@ -67,6 +67,8 @@
     if (/Anonymous sign-ins are disabled/i.test(m)) return 'Login anônimo desativado no Supabase (veja o README).';
     if (/Invalid login credentials/i.test(m)) return 'E-mail ou senha incorretos.';
     if (/duplicate key.*publish_date/i.test(m)) return 'Já existe um devocional para essa data.';
+    if (/duplicate key.*image_library/i.test(m)) return 'Esta imagem já está na lista.';
+    if (/image_library_url_check/i.test(m)) return 'O link precisa começar com http:// ou https://';
     if (/row-level security/i.test(m)) return 'Sem permissão para esta ação.';
     if (/Email not confirmed/i.test(m)) return 'Confirme seu e-mail pelo link enviado antes de entrar.';
     if (/User already registered/i.test(m)) return 'Este e-mail já tem conta. Use "Entrar" ou "Esqueci minha senha".';

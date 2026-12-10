@@ -25,6 +25,7 @@ Os devocionais e os checklists são editados no painel, sem mexer no código.
 | `04_migracao_pessoas.sql` | Migração para o modelo pessoa × aparelhos (já aplicada) |
 | `05_gerenciadores.sql` | Convites e gestão de gerenciadores (já aplicado) |
 | `06_acesso_direto.sql` | Acesso direto de gerenciador com senha provisória (troca obrigatória no 1º acesso) (já aplicado) |
+| `07_imagens.sql` | Biblioteca de imagens (aba "Links de imagens") com 30 imagens pré-carregadas (já aplicado) |
 
 ## Atualizar o código
 Edite os arquivos, aumente `VERSION` em `sw.js` (ex.: `devo-v2`) e faça commit. O GitHub Pages republica sozinho.

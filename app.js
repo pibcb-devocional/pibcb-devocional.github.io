@@ -267,6 +267,7 @@
     window.scrollTo({ top: 0 });
     if (tab === 'today') return renderToday();
     if (tab === 'history') return renderHistory();
+    if (tab === 'notes') return renderNotes();
     if (tab === 'more') return renderMore();
   }
   document.getElementById('tabbar').addEventListener('click', (e) => {
@@ -405,15 +406,18 @@
     const ta = document.getElementById('note');
     const st = document.getElementById('noteStatus');
     let t;
+    const saveNote = async () => {
+      clearTimeout(t); S.flushNote = null;
+      S.dayState.note = ta.value;
+      cache.set('day-' + day, S.dayState);
+      await write({ id: 'note:' + day, t: 'note', day, content: ta.value });
+      st.textContent = S.offline ? 'salvo no aparelho (sincroniza ao reconectar)' : '✓ salvo';
+    };
     ta.addEventListener('input', () => {
       st.textContent = 'digitando…';
       clearTimeout(t);
-      t = setTimeout(async () => {
-        S.dayState.note = ta.value;
-        cache.set('day-' + day, S.dayState);
-        await write({ id: 'note:' + day, t: 'note', day, content: ta.value });
-        st.textContent = S.offline ? 'salvo no aparelho (sincroniza ao reconectar)' : '✓ salvo';
-      }, 1100);
+      S.flushNote = saveNote;               // se trocar de aba antes do tempo, salva na hora
+      t = setTimeout(saveNote, 1100);
     });
   }
 
@@ -491,6 +495,75 @@
       </div>`;
     $view.querySelectorAll('[data-day]').forEach((el) =>
       el.addEventListener('click', () => { S.day = el.dataset.day; go('today'); }));
+  }
+
+  // ─── Anotações (estilo Keep) ─────────────────────────────────
+  function devForDay(day) {
+    const h = S.history[day];
+    const byId = h && h.devotional_id && S.devotionals.find((d) => d.id === h.devotional_id);
+    return byId || U.pickDevotional(S.devotionals, day, CFG.PLAN_START);
+  }
+  async function renderNotes() {
+    setBg(DEFAULT_BG);
+    if (S.flushNote) await S.flushNote().catch(() => {});
+    $view.innerHTML = head() + '<div class="splash" style="min-height:30vh"><div class="spinner"></div></div>';
+    let notes;
+    try {
+      notes = await db.allNotes();
+      cache.set('notes', notes);
+    } catch (e) {
+      notes = cache.get('notes') || [];
+      if (isNetErr(e)) S.offline = true;
+    }
+    // anotações ainda não enviadas (offline) aparecem também
+    qLoad().filter((op) => op.t === 'note').forEach((op) => {
+      const i = notes.findIndex((n) => n.day === op.day);
+      if (i >= 0) notes[i] = { ...notes[i], content: op.content };
+      else notes.push({ day: op.day, content: op.content });
+    });
+    notes = notes.filter((n) => (n.content || '').trim()).sort((a, b) => (a.day < b.day ? 1 : -1));
+    if (S.tab !== 'notes') return;
+    S.notes = notes;
+    $view.innerHTML = head() + `
+      <div class="notes-bar">
+        <input type="search" id="noteSearch" placeholder="🔍 Buscar nas anotações" value="${U.esc(S.noteFilter || '')}">
+      </div>
+      <div class="keep" id="keep"></div>`;
+    const inp = document.getElementById('noteSearch');
+    inp.addEventListener('input', () => { S.noteFilter = inp.value; drawNotes(); });
+    drawNotes();
+  }
+  const cap = (x) => x.charAt(0).toUpperCase() + x.slice(1);
+  function drawNotes() {
+    const q = (S.noteFilter || '').trim().toLowerCase();
+    const minDay = U.addDays(U.isoDay(), -MAX_BACK_DAYS);
+    const items = (S.notes || []).map((n) => ({ ...n, dev: devForDay(n.day) }))
+      .filter((n) => !q || n.content.toLowerCase().includes(q) || ((n.dev && n.dev.title) || '').toLowerCase().includes(q));
+    const box = document.getElementById('keep');
+    if (!items.length) {
+      box.innerHTML = `<div class="card empty" style="grid-column:1/-1">${q ? 'Nenhuma anotação encontrada.' :
+        'Suas anotações aparecem aqui. Escreva na aba <b>Hoje</b>, no campo “Anotações”. ✍️'}</div>`;
+      return;
+    }
+    // duas colunas: cada nota vai para a coluna mais "baixa" → a mais recente fica sempre em cima
+    const cols = [[], []]; const h = [0, 0];
+    items.forEach((n) => {
+      const c = h[0] <= h[1] ? 0 : 1;
+      cols[c].push(n); h[c] += 4 + Math.min(n.content.length, 600) / 45 + (n.content.match(/\n/g) || []).length;
+    });
+    const card = (n) => `
+      <article class="keep-card" data-note="${n.day}" style="--accent:${U.esc((n.dev && n.dev.theme_color) || '#C9A84C')}">
+        <h3 class="keep-title">${U.esc((n.dev && n.dev.title) || 'Anotação')}</h3>
+        <div class="keep-date">${U.esc(cap(U.fmtLong(n.day)))}</div>
+        <div class="keep-text">${U.esc(n.content)}</div>
+        ${n.day >= minDay ? '<div class="keep-open">Abrir o dia →</div>' : ''}
+      </article>`;
+    box.innerHTML = cols.map((c) => `<div class="keep-col">${c.map(card).join('')}</div>`).join('');
+    box.querySelectorAll('[data-note]').forEach((el) => el.addEventListener('click', (e) => {
+      const day = el.dataset.note;
+      if (e.target.closest('.keep-open')) { S.day = day; return go('today'); }
+      el.classList.toggle('open');
+    }));
   }
 
   // ─── Mais ────────────────────────────────────────────────────

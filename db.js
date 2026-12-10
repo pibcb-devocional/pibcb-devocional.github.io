@@ -88,6 +88,11 @@
           { member_id: mid, day, content, updated_at: now() },
           { onConflict: 'member_id,day' }));
       },
+      // Todas as anotações da pessoa (mais recente primeiro)
+      async allNotes() {
+        return must(await c.from('notes').select('day,content,updated_at')
+          .eq('member_id', mid).neq('content', '').order('day', { ascending: false }).limit(1000));
+      },
       async history(limit = 400) {
         return must(await c.from('day_log').select('day,done,total,devotional_id')
           .eq('member_id', mid).order('day', { ascending: false }).limit(limit));
@@ -154,6 +159,14 @@
         else must(await c.from('devotionals').insert(row));
       },
       async deleteDevotional(id) { must(await c.from('devotionals').delete().eq('id', id)); },
+      // ── Biblioteca de imagens ──
+      async images() { return must(await c.from('image_library').select('*').order('position').order('id')); },
+      async addImage(url, label) {
+        const maxPos = must(await c.from('image_library').select('position').order('position', { ascending: false }).limit(1));
+        return must(await c.from('image_library').insert({ url, label: label || null, position: ((maxPos[0] || {}).position || 0) + 1 }).select().single());
+      },
+      async updateImage(id, label) { must(await c.from('image_library').update({ label: label || null }).eq('id', id)); },
+      async deleteImage(id) { must(await c.from('image_library').delete().eq('id', id)); },
       async allRoutine() {
         return must(await c.from('routine_items').select('*').order('period').order('position').order('id'));
       },
@@ -230,6 +243,12 @@
       async saveNote(day, content) {
         const s = st(); const m = guard(s);
         s.notes[m] = s.notes[m] || {}; s.notes[m][day] = content; save(s);
+      },
+      async allNotes() {
+        const s = st(); const m = guard(s);
+        return Object.entries(s.notes[m] || {}).filter(([, c]) => (c || '').trim())
+          .map(([day, content]) => ({ day, content, updated_at: null }))
+          .sort((a, b) => (a.day < b.day ? 1 : -1));
       },
       async history() {
         const s = st(); const m = guard(s);
@@ -345,6 +364,19 @@
         save(s);
       },
       async deleteDevotional(id) { const s = st(); s.devotionals = s.devotionals.filter((x) => x.id !== id); save(s); },
+      async images() {
+        const s = st();
+        if (!s.images) { s.images = ((window.DEMO_SEED || {}).images || []).map((x, i) => ({ id: ++s.seq, url: x.url, label: x.label, position: i + 1 })); save(s); }
+        return s.images.slice().sort(sortPos);
+      },
+      async addImage(url, label) {
+        const list = await this.images(); const s = st();
+        if (list.some((x) => x.url === url)) throw new Error('Esta imagem já está na lista');
+        const row = { id: ++s.seq, url, label: label || null, position: list.length + 1 };
+        s.images.push(row); save(s); return row;
+      },
+      async updateImage(id, label) { const s = st(); const x = (s.images || []).find((i) => i.id === id); if (x) x.label = label || null; save(s); },
+      async deleteImage(id) { const s = st(); s.images = (s.images || []).filter((x) => x.id !== id); save(s); },
       async allRoutine() { return st().routine.slice().sort(sortPos); },
       async saveRoutine(r) {
         const s = st();

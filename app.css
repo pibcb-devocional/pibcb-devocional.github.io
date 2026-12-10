@@ -222,6 +222,32 @@ input:focus, textarea:focus, select:focus { outline: none; border-color: var(--g
 .tabbar button.active { color: var(--gold); }
 .tabbar button.active span { filter: none; }
 
+/* ── Anotações (estilo Keep) ── */
+.notes-bar { margin-bottom: 0.9rem; }
+.notes-bar input {
+  width: 100%; padding: 0.75rem 1rem; border-radius: 100px; border: 1px solid var(--glass-border);
+  background: rgba(20,14,7,0.55); color: var(--cream, #F5EDD8); font: 0.95rem 'Lato', sans-serif;
+  backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+}
+.notes-bar input:focus { outline: none; border-color: var(--gold); }
+.keep { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 0.7rem; align-items: start; }
+.keep-col { display: flex; flex-direction: column; gap: 0.7rem; min-width: 0; }
+.keep-card {
+  position: relative; overflow: hidden; cursor: pointer;
+  background: rgba(30,21,11,0.72); border: 1px solid var(--glass-border); border-radius: 14px;
+  padding: 0.85rem 0.9rem 0.8rem; backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+  border-top: 3px solid var(--accent); animation: fadeUp 0.35s ease both;
+}
+.keep-title { font-family: 'Cormorant Garamond', serif; font-weight: 600; font-size: 1.12rem; line-height: 1.2; color: var(--gold-light, #E8D08A); }
+.keep-date { font-size: 0.7rem; letter-spacing: 0.04em; color: rgba(245,237,216,0.55); margin: 0.2rem 0 0.55rem; }
+.keep-text {
+  font-size: 0.88rem; line-height: 1.5; color: rgba(245,237,216,0.88); white-space: pre-wrap; overflow-wrap: anywhere;
+  display: -webkit-box; -webkit-line-clamp: 9; -webkit-box-orient: vertical; overflow: hidden;
+}
+.keep-card.open .keep-text { -webkit-line-clamp: unset; display: block; }
+.keep-open { margin-top: 0.6rem; font-size: 0.72rem; color: var(--gold); letter-spacing: 0.05em; }
+@media (min-width: 760px) { .keep { grid-template-columns: repeat(2, minmax(0,1fr)); } }
+
 /* ── Sheet de instalação ── */
 .sheet-backdrop { position: fixed; inset: 0; z-index: 20; background: rgba(0,0,0,0.6); display: flex; align-items: flex-end; justify-content: center; }
 .sheet { width: 100%; max-width: 520px; background: #22180b; border: 1px solid var(--glass-border); border-radius: 20px 20px 0 0; padding: 1.4rem 1.3rem calc(1.3rem + var(--safe-b)); animation: fadeUp 0.3s ease both; }

@@ -1,5 +1,5 @@
 // ═══════════════════════════════════════════════════════════════
-//  Painel do gerenciador
+//  Painel do pastor
 // ═══════════════════════════════════════════════════════════════
 (function () {
   const CFG = window.APP_CONFIG;
@@ -7,7 +7,7 @@
   const $view = document.getElementById('view');
   const esc = U.esc;
   const PERIOD_NAMES = { morning: '🌅 Manhã — Consagração', day: '🧠 Durante o Dia — Vigilância', night: '🌆 Noite — Exame Espiritual' };
-  const S = { user: null, tab: 'pending', devices: [], members: [], devotionals: [], routine: [], admins: [], filter: '' };
+  const S = { user: null, tab: 'pending', devices: [], members: [], devotionals: [], routine: [], admins: [], images: [], filter: '' };
 
   if (window.IS_DEMO) document.getElementById('demoBanner').hidden = false;
 
@@ -31,7 +31,7 @@
   const shell = (inner) => `
     <div style="max-width:420px;margin:8vh auto 0">
       <header class="app-head"><div class="app-title">${esc(CFG.APP_NAME)}</div>
-        <div class="app-tagline">Painel do gerenciador</div></header>
+        <div class="app-tagline">Painel do pastor</div></header>
       <div class="card gate">${inner}</div>
     </div>`;
 
@@ -138,8 +138,8 @@
   }
   async function loadAll() {
     try {
-      const [d, m, v, r, a] = await Promise.all([db.devices(), db.members(), db.allDevotionals(), db.allRoutine(), db.listAdmins()]);
-      S.devices = d; S.members = m; S.devotionals = v; S.routine = r; S.admins = a;
+      const [d, m, v, r, a, im] = await Promise.all([db.devices(), db.members(), db.allDevotionals(), db.allRoutine(), db.listAdmins(), db.images().catch(() => [])]);
+      S.devices = d; S.members = m; S.devotionals = v; S.routine = r; S.admins = a; S.images = im;
     } catch (e) { U.toast('⚠️ ' + U.errMsg(e)); }
   }
   async function act(fn, okMsg) {
@@ -154,12 +154,13 @@
       ['pending', `Solicitações${pending ? `<span class="badge">${pending}</span>` : ''}`],
       ['people', 'Pessoas'],
       ['devotionals', 'Devocionais'],
+      ['images', 'Links de imagens'],
       ['routine', 'Checklists da rotina'],
       ['admins', 'Gerenciadores'],
     ];
     $view.innerHTML = `
       <div class="adm-head">
-        <div><div class="app-title">${esc(CFG.APP_NAME)}</div><div class="app-tagline">Painel do gerenciador</div></div>
+        <div><div class="app-title">${esc(CFG.APP_NAME)}</div><div class="app-tagline">Painel do pastor</div></div>
         <div class="adm-user">${esc(S.user.email || '')} <button class="link-btn" data-act="logout">sair</button></div>
       </div>
       <nav class="adm-tabs">${tabs.map(([k, l]) => `<button data-tab="${k}" class="${S.tab === k ? 'active' : ''}">${l}</button>`).join('')}</nav>
@@ -169,6 +170,7 @@
     if (S.tab === 'people') t.innerHTML = renderPeople();
     if (S.tab === 'devotionals') t.innerHTML = renderDevotionals();
     if (S.tab === 'routine') { t.innerHTML = renderRoutine(); bindRoutine(); }
+    if (S.tab === 'images') { t.innerHTML = renderImages(); bindImages(); }
     if (S.tab === 'admins') { t.innerHTML = renderAdmins(); bindAdmins(); }
     const f = document.getElementById('fSearch');
     if (f) f.addEventListener('input', () => { S.filter = f.value; const pos = f.selectionStart; render(); const n = document.getElementById('fSearch'); n.focus(); n.setSelectionRange(pos, pos); });
@@ -470,10 +472,11 @@
           <div class="field"><label>Referência bíblica</label><input name="verse_ref" value="${esc(d.verse_ref)}" placeholder="Ex.: Neemias 13.7"></div>
           <div class="field"><label>Cor do tema</label><input name="theme_color" type="color" class="color-in" value="${esc(d.theme_color || '#8B5E3C')}"></div>
           <div class="field full"><label>Texto do versículo</label><textarea name="verse_text" style="min-height:80px">${esc(d.verse_text)}</textarea></div>
-          <div class="field full"><label>Imagem de fundo (URL)</label>
-            <input name="image_url" value="${esc(d.image_url)}" placeholder="https://images.unsplash.com/...">
-            <small>Dica: use fotos de natureza do Unsplash (copie o endereço da imagem).</small>
-            <div class="img-preview" id="imgPrev" style="background-image:url('${esc(d.image_url || '')}')"></div></div>
+          <div class="field full"><label>Imagem de fundo</label>
+            <input type="hidden" name="image_url" value="${esc(d.image_url || '')}">
+            <div class="img-preview" id="imgPrev" style="background-image:url('${esc(d.image_url || '')}')"></div>
+            <small>Toque numa imagem para escolher. Para cadastrar novas, use a aba <b>Links de imagens</b>.</small>
+            <div class="img-picker" id="imgPicker">${pickerHtml(d.image_url)}</div></div>
           <div class="field"><label>Data fixa (opcional)</label><input name="publish_date" type="date" value="${esc(d.publish_date || '')}">
             <small>Vazio = entra na rotação diária.</small></div>
           <div class="field"><label>Posição na rotação</label><input name="position" type="number" value="${d.position || 0}"></div>
@@ -509,10 +512,14 @@
       document.getElementById('secList').innerHTML = d.sections.map(secHtml).join('');
       document.getElementById('chkList').innerHTML = d.checklist.map(chkHtml).join('');
     };
-    form.image_url.addEventListener('input', () => {
-      document.getElementById('imgPrev').style.backgroundImage = `url('${form.image_url.value.replace(/'/g, '')}')`;
-    });
     form.addEventListener('click', (e) => {
+      const pick = e.target.closest('[data-pick]');
+      if (pick) {
+        form.image_url.value = pick.dataset.pick;
+        document.getElementById('imgPrev').style.backgroundImage = pick.dataset.pick ? `url('${pick.dataset.pick.replace(/'/g, '')}')` : '';
+        form.querySelectorAll('[data-pick]').forEach((b) => b.classList.toggle('sel', b === pick));
+        return;
+      }
       const el = e.target;
       if (el.hasAttribute('data-add-sec')) { collect(); d.sections.push({ icon: '💡', title: '', text: '' }); redrawLists(); }
       if (el.hasAttribute('data-add-chk')) { collect(); d.checklist.push(''); redrawLists();
@@ -539,6 +546,66 @@
       if (ok) { S.devotionals = await db.allDevotionals(); render(); }
     });
     window.scrollTo({ top: 0 });
+  }
+
+  // ─── Biblioteca de imagens ───────────────────────────────────
+  const cssUrl = (u) => String(u || '').replace(/['"()\\]/g, '');
+  function pickerHtml(current) {
+    const list = S.images || [];
+    const extra = current && !list.some((i) => i.url === current) ? [{ url: current, label: 'Imagem atual' }] : [];
+    return `<button type="button" class="pick none ${!current ? 'sel' : ''}" data-pick=""><span>Sem imagem</span></button>` +
+      extra.concat(list).map((i) => `
+        <button type="button" class="pick ${i.url === current ? 'sel' : ''}" data-pick="${esc(i.url)}" title="${esc(i.label || '')}"
+          style="background-image:url('${esc(cssUrl(i.url))}')"><span>${esc(i.label || '')}</span></button>`).join('') +
+      (list.length ? '' : '<div class="dev-meta" style="grid-column:1/-1">Nenhuma imagem cadastrada ainda.</div>');
+  }
+  function renderImages() {
+    const used = (url) => S.devotionals.filter((d) => d.image_url === url).length;
+    return `<div class="card panel">
+      <p class="dev-meta" style="margin-bottom:1rem">Cadastre aqui os links das imagens de fundo. No editor do devocional,
+        o pastor escolhe uma delas vendo as miniaturas. Dica: no Unsplash, clique com o botão direito na foto →
+        “Copiar endereço da imagem”.</p>
+      <form id="addImg">
+        <div class="toolbar">
+          <input name="url" type="url" required placeholder="https://images.unsplash.com/photo-...">
+        </div>
+        <div class="toolbar" style="margin-top:0.5rem">
+          <input name="label" maxlength="60" placeholder="Nome (ex.: Lago ao amanhecer)">
+          <button class="btn" type="submit">＋ Adicionar imagem</button>
+        </div>
+        <div class="img-preview" id="newImgPrev" hidden></div>
+      </form>
+      <div class="section-h">${(S.images || []).length} imagem(ns)</div>
+      <div class="img-lib">${(S.images || []).map((i) => `
+        <div class="img-card">
+          <div class="img-thumb" style="background-image:url('${esc(cssUrl(i.url))}')"></div>
+          <input value="${esc(i.label || '')}" data-img-label="${i.id}" maxlength="60" placeholder="Sem nome" aria-label="Nome da imagem">
+          <div class="img-foot">
+            <span class="dev-meta">${used(i.url) ? `em ${used(i.url)} devocional(is)` : 'não usada'}</span>
+            <button class="sbtn bad" data-act="del-img" data-id="${i.id}">Excluir</button>
+          </div>
+        </div>`).join('') || '<div class="empty">Nenhuma imagem cadastrada.</div>'}</div>
+    </div>`;
+  }
+  function bindImages() {
+    const f = document.getElementById('addImg');
+    const prev = document.getElementById('newImgPrev');
+    f.url.addEventListener('input', () => {
+      const u = f.url.value.trim();
+      prev.hidden = !/^https?:\/\//.test(u);
+      prev.style.backgroundImage = prev.hidden ? '' : `url('${cssUrl(u)}')`;
+    });
+    f.addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      const url = f.url.value.trim();
+      if (!/^https?:\/\//.test(url)) return U.toast('⚠️ Informe um link começando com https://', 4000);
+      const ok = await new Promise((res) => { const im = new Image(); im.onload = () => res(true); im.onerror = () => res(false); im.src = url; setTimeout(() => res(false), 12000); });
+      if (!ok && !confirm('Não consegui carregar essa imagem (o link pode não ser de uma imagem). Adicionar mesmo assim?')) return;
+      if (await act(() => db.addImage(url, f.label.value.trim()), '✓ Imagem adicionada')) { S.images = await db.images(); render(); }
+    });
+    document.querySelectorAll('[data-img-label]').forEach((inp) => inp.addEventListener('change', () =>
+      act(() => db.updateImage(+inp.dataset.imgLabel, inp.value.trim()), '✓ Nome salvo')
+        .then(async (ok) => { if (ok) S.images = await db.images(); })));
   }
 
   // ─── Rotina ──────────────────────────────────────────────────
@@ -587,6 +654,7 @@
       render();
       if (S.tab === 'pending' || S.tab === 'people') { await loadDevices().catch(() => {}); render(); }
       if (S.tab === 'admins') { S.admins = await db.listAdmins().catch(() => S.admins); render(); }
+      if (S.tab === 'images') { S.images = await db.images().catch(() => S.images); render(); }
       return;
     }
     const b = e.target.closest('[data-act]');
@@ -659,6 +727,13 @@
         const m = S.members.find((x) => x.id === id);
         if (!confirm(`Excluir ${m.display_name}? Isso apaga TODO o progresso e as notas dela(e) e remove os aparelhos vinculados. Não dá para desfazer.`)) return;
         if (await act(() => db.deleteMember(id), 'Pessoa excluída')) { await loadDevices(); render(); }
+        return;
+      }
+      case 'del-img': {
+        const img = S.images.find((x) => String(x.id) === id);
+        const n = S.devotionals.filter((d) => d.image_url === img.url).length;
+        if (!confirm(n ? `Esta imagem está em ${n} devocional(is). Eles continuam com ela, mas ela sai da lista. Excluir?` : 'Excluir esta imagem da lista?')) return;
+        if (await act(() => db.deleteImage(img.id), 'Imagem excluída')) { S.images = await db.images(); render(); }
         return;
       }
       case 'new-dev': return openEditor(blankDev());
